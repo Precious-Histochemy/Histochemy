@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>History Alchemy</title>
+<style>
+body { margin:0; font-family:Arial; display:flex; }
+
+#leftBar, #rightBar {
+  width:200px;
+  background:#D4F5F5;
+  padding:10px;
+}
+
+#gameArea {
+  flex:1;
+  background:#9AD1D4;
+  position:relative;
+  overflow:hidden;
+}
+
+#trash {
+  position:absolute;
+  bottom:10px;
+  left:10px;
+  width:60px;
+  height:60px;
+  background:#ff6666;
+  border-radius:10px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:24px;
+}
+
+.element {
+  display:flex;
+  align-items:center;
+  margin:5px;
+  cursor:grab;
+}
+
+.icon { width:30px; height:30px; margin-right:5px; }
+
+.workspace-item {
+  position:absolute;
+  padding:5px;
+  background:white;
+  border-radius:10px;
+  text-align:center;
+  cursor:grab;
+}
+
+.workspace-item img { width:40px; height:40px; display:block; }
+
+button { margin:5px 0; width:100%; }
+
+#encyclopediaPage {
+  display:none;
+  position:absolute;
+  top:0; left:0;
+  width:100%; height:100%;
+  background:white;
+  overflow:auto;
+  padding:20px;
+}
+</style>
+</head>
+<body>
+
+<div id="leftBar">
+  <button onclick="openEncyclopedia()">Encyclopedia</button>
+  <button onclick="alert('jk you get no hints.')">💡 Hints</button>
+</div>
+
+<div id="gameArea" ondragover="event.preventDefault()" ondrop="dropToBoard(event)">
+  <div id="trash">🗑️</div>
+
+  <div id="encyclopediaPage">
+    <h2>Encyclopedia</h2>
+    <ul id="encyclopediaList"></ul>
+    <button onclick="closeEncyclopedia()">Back</button>
+  </div>
+</div>
+
+<div id="rightBar">
+  <h3>Elements</h3>
+  <div id="elements"></div>
+</div>
+
+<script>
+let iconMap = {
+  "people":"👤","resources":"⛏️","conflict":"⚔️","weapons":"🔫",
+  "gunpowder":"💥","government":"🏛️","culture":"🎷",
+  "technology":"⚙️","expansion":"🗺️","territory":"📍",
+  "economy":"💰","jobs":"💼","president":"🎩",
+  "New Deal":"📜","Great Depression":"📉",
+  "Roaring Twenties":"🎉","stock market crash":"💣",
+  "stock market boom":"📈","urbanization":"🏙️",
+  "industrial growth":"🏭"
+};
+
+let elements = [
+  "resources","people","conflict","weapons","gunpowder",
+  "reform/ideals","government","culture","technology","expansion","territory","economy"
+];
+
+let discovered = JSON.parse(localStorage.getItem("discovered")) || [...elements];
+let encyclopedia = JSON.parse(localStorage.getItem("encyclopedia")) || {};
+
+let combos = {
+  "territory+territory": ["United States","country"],
+  "country+culture": ["nationalism"],
+  "people+government": ["branches of government"],
+  "branches of government+people": ["congress","supreme court","president"],
+  "president+conflict": ["New Deal"],
+  "nationalism+territory": ["isolationism"],
+  "people+resources": ["jobs"],
+
+  "technology+culture": ["industrial growth"],
+  "industrial growth+people": ["urbanization"],
+  "urbanization+culture": ["Roaring Twenties"],
+  "Roaring Twenties+economy": ["stock market boom"],
+  "stock market boom+conflict": ["stock market crash"],
+  "stock market crash+jobs": ["Great Depression"],
+  "Great Depression+government": ["New Deal"]
+};
+
+function renderElements() {
+  let container = document.getElementById("elements");
+  container.innerHTML = "";
+
+  discovered.forEach(el => {
+    let div = document.createElement("div");
+    div.className = "element";
+    div.draggable = true;
+    div.innerHTML = `<div class="icon">${iconMap[el] || "❓"}</div>${el}`;
+
+    div.ondragstart = (e) => {
+      e.dataTransfer.setData("text/plain", el);
+    };
+
+    container.appendChild(div);
+  });
+}
+
+function dropToBoard(e) {
+  let el = e.dataTransfer.getData("text/plain");
+  let div = createWorkspaceItem(el, e.offsetX, e.offsetY);
+  document.getElementById("gameArea").appendChild(div);
+}
+
+function createWorkspaceItem(el, x, y) {
+  let div = document.createElement("div");
+  div.className = "workspace-item";
+  div.style.left = x + "px";
+  div.style.top = y + "px";
+  div.innerHTML = `<img src="https://dummyimage.com/40x40/007EA7/ffffff&text=${encodeURIComponent(iconMap[el]||'?')}"><small>${el}</small>`;
+
+  div.draggable = true;
+
+  div.ondragstart = (ev) => {
+    ev.dataTransfer.setData("text/plain", el);
+    ev.dataTransfer.setData("sourceId", Date.now());
+    div.dataset.id = ev.dataTransfer.getData("sourceId");
+  };
+
+  div.ondrop = (ev) => {
+    ev.preventDefault();
+    let other = ev.dataTransfer.getData("text/plain");
+    combine(el, other, div);
+  };
+
+  div.ondragover = (ev) => ev.preventDefault();
+
+  return div;
+}
+
+// TRASH SYSTEM
+let trash = document.getElementById("trash");
+
+trash.ondragover = (e) => e.preventDefault();
+
+trash.ondrop = (e) => {
+  e.preventDefault();
+  let items = document.querySelectorAll('.workspace-item');
+  items.forEach(item => {
+    let rect = item.getBoundingClientRect();
+    let trashRect = trash.getBoundingClientRect();
+
+    if (!(rect.right < trashRect.left || 
+          rect.left > trashRect.right || 
+          rect.bottom < trashRect.top || 
+          rect.top > trashRect.bottom)) {
+      item.remove();
+    }
+  });
+};
+
+function combine(a, b, targetDiv) {
+  let key1 = a + "+" + b;
+  let key2 = b + "+" + a;
+
+  let result = combos[key1] || combos[key2];
+
+  if (result) {
+    result.forEach(r => {
+      if (!discovered.includes(r)) {
+        discovered.push(r);
+        encyclopedia[r] = getHistory(r);
+      }
+
+      let newDiv = createWorkspaceItem(r, parseInt(targetDiv.style.left), parseInt(targetDiv.style.top));
+      document.getElementById("gameArea").appendChild(newDiv);
+    });
+
+    saveProgress();
+    renderElements();
+  }
+}
+
+function saveProgress() {
+  localStorage.setItem("discovered", JSON.stringify(discovered));
+  localStorage.setItem("encyclopedia", JSON.stringify(encyclopedia));
+}
+
+function getHistory(item) {
+  const info = {
+    "New Deal": "FDR programs responding to the Great Depression.",
+    "Great Depression": "Severe 1930s economic collapse.",
+    "Roaring Twenties": "Economic boom and cultural change in the 1920s.",
+    "stock market crash": "1929 crash triggering depression.",
+    "stock market boom": "Rapid growth before 1929 crash.",
+    "urbanization": "Shift to city living.",
+    "industrial growth": "Expansion of factories and production."
+  };
+  return info[item] || "Historical relevance not yet added.";
+}
+
+function openEncyclopedia() {
+  let page = document.getElementById("encyclopediaPage");
+  let list = document.getElementById("encyclopediaList");
+
+  list.innerHTML = "";
+
+  for (let key in encyclopedia) {
+    let li = document.createElement("li");
+    li.textContent = key + ": " + encyclopedia[key];
+    list.appendChild(li);
+  }
+
+  page.style.display = "block";
+}
+
+function closeEncyclopedia() {
+  document.getElementById("encyclopediaPage").style.display = "none";
+}
+
+renderElements();
+</script>
+
+</body>
+</html>
